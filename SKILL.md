@@ -2,7 +2,7 @@
 name: pr-backlog-audit
 description: Audit every open PR by an author for work nobody is tracking — CodeRabbit body-only findings that later reviews stopped counting, CHANGES_REQUESTED reviews, CI that never ran on a fork, unresolved threads, conflicts and unchecked PR checklists. Use before declaring a repo clean, when asked to find unaddressed review comments across PRs, or when a maintainer says a gate was "incomplete or unchecked".
 metadata:
-  version: "10"
+  version: "11"
 ---
 
 # PR backlog audit
@@ -84,8 +84,10 @@ CodeRabbit `full review` per repository), build locks, and the re-audit after th
 subagent's "done" is a claim, not a measurement — re-run `audit_prs.py` on the new heads.
 Builds follow `pr-review-loop`'s `references/build-cache-and-disk.md`: one target dir per worktree,
 on an internal solid-state volume (`lsblk -o NAME,ROTA`; `ROTA=1` is rotational), never a shared
-`CARGO_TARGET_DIR` across branches and never a rotational/USB disk such as `/dev/sda`. If a step
-needs root, ask the machine owner to approve it (`pkexec <command>`).
+`CARGO_TARGET_DIR` across branches and never a rotational/USB disk such as `/dev/sda`. Use
+`sccache` via `RUSTC_WRAPPER` with `CARGO_INCREMENTAL=0`, so deleting a target or switching worktrees
+does not force a cold rebuild. If a step needs root, ask the machine owner to approve it
+(`pkexec <command>`).
 
 ## Triage
 
