@@ -2,7 +2,7 @@
 name: pr-backlog-audit
 description: Audit every open PR by an author for work nobody is tracking — CodeRabbit body-only findings that later reviews stopped counting, CHANGES_REQUESTED reviews, CI that never ran on a fork, unresolved threads, conflicts and unchecked PR checklists. Use before declaring a repo clean, when asked to find unaddressed review comments across PRs, or when a maintainer says a gate was "incomplete or unchecked".
 metadata:
-  version: "8"
+  version: "9"
 ---
 
 # PR backlog audit
@@ -73,6 +73,15 @@ Finding statuses:
 | `answered` | a later comment names the path or the finding's title | read the answer; if it only explains, verify the code |
 | `likely` | the path changed after the finding, with no comment | read the code — a change may not be the fix |
 | `needs-review` | no evidence at all | the defect is probably still there |
+
+## Delegate fixes: at least one subagent per PR
+
+The audit is read-only and may run in the parent; the fixes are not. When the audit finds work, spawn
+**at least one subagent per PR** and let each subagent own its PR end to end: fix the findings, run
+the proving tests, commit, push, answer every thread/review, and report the new head SHA. The parent
+does not edit a branch a subagent owns; it coordinates the shared review slot (one outstanding
+CodeRabbit `full review` per repository), build locks, and the re-audit after the last push. A
+subagent's "done" is a claim, not a measurement — re-run `audit_prs.py` on the new heads.
 
 ## Triage
 
