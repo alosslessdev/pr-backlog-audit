@@ -2,7 +2,7 @@
 name: pr-backlog-audit
 description: Audit every open PR by an author for work nobody is tracking — CodeRabbit body-only findings that later reviews stopped counting, CHANGES_REQUESTED reviews, CI that never ran on a fork, unresolved threads, conflicts and unchecked PR checklists. Use before declaring a repo clean, when asked to find unaddressed review comments across PRs, or when a maintainer says a gate was "incomplete or unchecked".
 metadata:
-  version: "11"
+  version: "12"
 ---
 
 # PR backlog audit
@@ -19,6 +19,7 @@ the work behind them.
 | **Absent CI** | on a fork PR the workflows sit in `action_required`, `gh pr checks` lists only the bot, and the combined status is `pending` because *nothing ran* | workflow-run conclusions, `check-suites`, and the empty `/statuses` (`total_count: 0`); `gh api repos/O/R --jq .permissions` tells you whether approval is even yours to give |
 | **Paused CodeRabbit series** | a paused series never restarts itself: no review will ever land, so every count freezes at its last value | check-run title `Review paused`/`Skipped`, or "reviews paused" in the bot's summary; `cr.review_state == "paused"` |
 | **Pending checks** | `pending` is not green; only `completed/success` (or `skipped` by design) is | `check-runs` on the head, per name |
+| **Resolved-but-unfixed threads** | `isResolved` is a UI state, not a code state: a thread can be resolved with no code change and then disappears from every unresolved count | read the cited lines on the current head and keep a ledger keyed by finding id/path |
 | **Unanswered human reviews** | a reviewer's notes are a work list, not a status; a review with no author reply after it is untended | `human_scan.py` — human events per PR vs the author's latest comment |
 | **Unchecked PR checklist** | a maintainer's gate ("run `cargo xtask ci` end to end, tick the checklist") lives in the template, not in CI | the body's `- [ ]` items |
 | **Conflicted PR runs nothing** | GitHub builds no synthetic merge ref for a `CONFLICTING` PR, so `pull_request` workflows are never created — `gh pr checks` is empty and "no failures" is vacuous | `gh api repos/O/R/actions/runs?head_sha=<sha>` (empty = never ran) plus `gh pr view N --json mergeable` |
@@ -127,6 +128,8 @@ python scripts/wait_verdict.py --repos storytold/gridcraft,storytold/deckcraft
 - The audit is only as good as its evidence check. `likely` exists because a file changing is not the
   same as the finding being fixed; treat it as a prompt to read, never as a pass.
 - `answered` can be an agent answering "fixed in <sha> for a different file" — check the path matches.
+- A resolved review thread is not a fixed finding. The audit counts unresolved threads, so it cannot
+  see a defect left in a resolved one; re-read the cited code before calling a PR clean.
 - This skill is the audit half of the loop; for driving a single PR to the stop condition, use
   `pr-review-loop`. The two share `scripts/prstate.py` (vendored copy).
 - An audit of findings is a snapshot; "clean" is not. If any PR is `in_progress`, run
