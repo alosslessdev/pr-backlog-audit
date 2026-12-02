@@ -120,8 +120,10 @@ python scripts/wait_verdict.py --repos storytold/gridcraft,storytold/deckcraft
 
 - No `needs-review` or `likely` rows left for the PRs you audited.
 - No `CHANGES_REQUESTED` review left unanswered; the checklist matches what actually ran.
-- CI either genuinely green, or its absence stated with the local gate transcript attached (fork PRs
-  sit in `action_required`, which is absent, not green).
+- **CI is a gate, not a footnote.** A PR with a failed or pending check on its current head is not
+  clean; list it as an open blocker. Either make every workflow run on that head green, or state that
+  CI never ran (`action_required`/fork) **and** attach the full local gate transcript. Absent or
+  stale CI is never reported as green.
 - 0 unresolved threads, 0 actionable/outside-diff/additional on the head, mergeable.
 - No PR left in `in_progress`, `pending`, `none`, or `paused` — a timeout there is not a pass.
 
