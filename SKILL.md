@@ -2,7 +2,7 @@
 name: pr-backlog-audit
 description: Audit every open PR by an author for work nobody is tracking — CodeRabbit body-only findings that later reviews stopped counting, CHANGES_REQUESTED reviews, CI that never ran on a fork, unresolved threads, conflicts and unchecked PR checklists. Use before declaring a repo clean, when asked to find unaddressed review comments across PRs, or when a maintainer says a gate was "incomplete or unchecked".
 metadata:
-  version: "14"
+  version: "15"
 ---
 
 # PR backlog audit
@@ -33,7 +33,7 @@ the work behind them.
 
 The scan is a snapshot: seconds to minutes per repository. Clearing what it finds is not. Each fix
 creates a head; each head needs a gate run, a CodeRabbit verdict and a human reply, so a batch can
-take **up to 72 hours** with [pr-review-loop](https://github.com/alosslessdev/pr-review-loop).
+take **up to ~200 hours** with [pr-review-loop](https://github.com/alosslessdev/pr-review-loop).
 Treat every audit as a snapshot and re-run it after the last push; never report a repo clean from a
 scan taken before the final head.
 
