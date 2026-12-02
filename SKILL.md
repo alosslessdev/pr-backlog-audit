@@ -2,7 +2,7 @@
 name: pr-backlog-audit
 description: Audit every open PR by an author for work nobody is tracking — CodeRabbit body-only findings that later reviews stopped counting, CHANGES_REQUESTED reviews, CI that never ran on a fork, unresolved threads, conflicts and unchecked PR checklists. Use before declaring a repo clean, when asked to find unaddressed review comments across PRs, or when a maintainer says a gate was "incomplete or unchecked".
 metadata:
-  version: "13"
+  version: "14"
 ---
 
 # PR backlog audit
@@ -19,6 +19,7 @@ the work behind them.
 | **Absent CI** | on a fork PR the workflows sit in `action_required`, `gh pr checks` lists only the bot, and the combined status is `pending` because *nothing ran* | workflow-run conclusions, `check-suites`, and the empty `/statuses` (`total_count: 0`); `gh api repos/O/R --jq .permissions` tells you whether approval is even yours to give |
 | **Paused CodeRabbit series** | a paused series never restarts itself: no review will ever land, so every count freezes at its last value | check-run title `Review paused`/`Skipped`, or "reviews paused" in the bot's summary; `cr.review_state == "paused"` |
 | **Pending checks** | `pending` is not green; only `completed/success` (or `skipped` by design) is | `check-runs` on the head, per name |
+| **Split-finding follow-ups** | a review can show `Major comments: N` while only a few are inline; the rest sit in issue comments titled `Review comments that did not fit the review summary for <sha> (part k/n)` | run `scripts/collect_cr_findings.py --repo OWNER/NAME --pr N`; it is additive to the old outside-diff/additional parser |
 | **Collapsed overflow findings** | CodeRabbit moves findings that do not fit its summary into issue comments titled "Review comments that did not fit the review summary" and a review-body `Major comments: N` block; `audit_prs.py` only parses outside-diff/additional, so these PRs show 0 | read the latest CodeRabbit review body and those issue comments; every Major/Critical is work until verified |
 | **Resolved-but-unfixed threads** | `isResolved` is a UI state, not a code state: a thread can be resolved with no code change and then disappears from every unresolved count | read the cited lines on the current head and keep a ledger keyed by finding id/path |
 | **Unanswered human reviews** | a reviewer's notes are a work list, not a status; a review with no author reply after it is untended | `human_scan.py` — human events per PR vs the author's latest comment |
