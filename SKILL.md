@@ -2,7 +2,7 @@
 name: pr-backlog-audit
 description: Audit every open PR by an author for work nobody is tracking — CodeRabbit body-only findings that later reviews stopped counting, CHANGES_REQUESTED reviews, CI that never ran on a fork, unresolved threads, conflicts and unchecked PR checklists. Use before declaring a repo clean, when asked to find unaddressed review comments across PRs, or when a maintainer says a gate was "incomplete or unchecked".
 metadata:
-  version: "15"
+  version: "16"
 ---
 
 # PR backlog audit
@@ -18,6 +18,10 @@ the work behind them.
 | **Human review state** | `CHANGES_REQUESTED` is not a CodeRabbit count; an old `APPROVED` predates your last push | `reviewDecision` and each review's state |
 | **Absent CI** | on a fork PR the workflows sit in `action_required`, `gh pr checks` lists only the bot, and the combined status is `pending` because *nothing ran* | workflow-run conclusions, `check-suites`, and the empty `/statuses` (`total_count: 0`); `gh api repos/O/R --jq .permissions` tells you whether approval is even yours to give |
 | **Paused CodeRabbit series** | a paused series never restarts itself: no review will ever land, so every count freezes at its last value | check-run title `Review paused`/`Skipped`, or "reviews paused" in the bot's summary; `cr.review_state == "paused"` |
+| **Paused by the reviewed-commit limit** | CodeRabbit says "automatic reviews for this PR after reaching the reviewed commit limit. Later commits may go unreviewed while reviews are paused. Comment `@coderabbitai resume` to resume automatic reviews" — every count freezes and later commits are never reviewed | `cr.commit_limit_paused` plus the pause blocker in `prstate.py`; recover with `@coderabbitai resume`, then one `full review` |
+| **Rate-limited command** | the bot answers "Rate Limit Exceeded … didn't process this message" and will not retry it, so a resume/full-review request silently does nothing and the PR keeps its old counts | `cr.rate_limited` plus a blocker; re-post the **same** command once after the reset time in the reply — never in a burst |
+| **Failed / timed-out CodeRabbit check run** | the review itself errored, so no verdict exists for the head while the check looks "finished" | `cr.cr_failed` plus a blocker; read the run output (`gh api repos/O/R/commits/<sha>/check-runs`), then re-trigger with `@coderabbitai full review` |
+| **"Out of Scope Changes"** | a review-body section of findings that carry no thread, so no count and no thread list can see it | `cr.out_of_scope` plus a blocker; enumerate the items and close each by name with a commit or `file:line` evidence |
 | **Pending checks** | `pending` is not green; only `completed/success` (or `skipped` by design) is | `check-runs` on the head, per name |
 | **Split-finding follow-ups** | a review can show `Major comments: N` while only a few are inline; the rest sit in issue comments titled `Review comments that did not fit the review summary for <sha> (part k/n)` | run `scripts/collect_cr_findings.py --repo OWNER/NAME --pr N`; it is additive to the old outside-diff/additional parser |
 | **Collapsed overflow findings** | CodeRabbit moves findings that do not fit its summary into issue comments titled "Review comments that did not fit the review summary" and a review-body `Major comments: N` block; `audit_prs.py` only parses outside-diff/additional, so these PRs show 0 | read the latest CodeRabbit review body and those issue comments; every Major/Critical is work until verified |
@@ -51,6 +55,30 @@ means the chat quota is exhausted — run it again later rather than retrying in
 
 A push or a merge of `main` does not unpause the series. Re-check `review_state` after every new head;
 `wait_verdict.py` exits 3 on a paused head instead of waiting out its budget.
+
+## CodeRabbit states that are not verdicts
+
+Four states make a PR look settled while CodeRabbit never reviewed its head. Sweep them before
+declaring anything clean:
+
+```bash
+python scripts/scan_cr_states.py --repo storytold/gridcraft              # table, read-only
+python scripts/scan_cr_states.py --repos storytold/gridcraft,storytold/deckcraft --resume
+python scripts/scan_cr_states.py --repo storytold/gridcraft --full-review
+```
+
+| State | What it means | Recovery |
+|---|---|---|
+| paused | the series stopped; no review will ever land | `@coderabbitai resume`, wait for "Reviews resumed", then one `@coderabbitai full review` |
+| paused by the reviewed-commit limit | same, but it recurs on a branch that keeps receiving commits | same recovery; expect to resume again after a long fix round |
+| rate limited | the bot did **not** process the command and will not retry it | re-post the same command **once** after the reset time in its reply; a rate-limited reply is not a verdict |
+| failed / timed-out check run | the review errored | read the run output, then re-trigger one `full review` |
+| "Out of Scope Changes" section | findings with no thread | enumerate and close each by name (commit or `file:line`) |
+
+`--resume` posts one resume comment per paused PR and never retries; `--full-review` posts one
+`full review` on heads with no completed review that are **not** rate limited, and lists the
+rate-limited ones with the instruction to re-run after the reset. Both need the author's account
+(`gh auth switch --user <author>`), because a foreign token cannot resume a series or resolve threads.
 
 ## Run it
 
