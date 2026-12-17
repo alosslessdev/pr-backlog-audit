@@ -2,7 +2,7 @@
 name: pr-backlog-audit
 description: Audit every open PR by an author for work nobody is tracking — CodeRabbit body-only findings that later reviews stopped counting, CHANGES_REQUESTED reviews, CI that never ran on a fork, unresolved threads, conflicts and unchecked PR checklists. Use before declaring a repo clean, when asked to find unaddressed review comments across PRs, or when a maintainer says a gate was "incomplete or unchecked".
 metadata:
-  version: "16"
+  version: "17"
 ---
 
 # PR backlog audit
@@ -22,6 +22,8 @@ the work behind them.
 | **Rate-limited command** | the bot answers "Rate Limit Exceeded … didn't process this message" and will not retry it, so a resume/full-review request silently does nothing and the PR keeps its old counts | `cr.rate_limited` plus a blocker; re-post the **same** command once after the reset time in the reply — never in a burst |
 | **Failed / timed-out CodeRabbit check run** | the review itself errored, so no verdict exists for the head while the check looks "finished" | `cr.cr_failed` plus a blocker; read the run output (`gh api repos/O/R/commits/<sha>/check-runs`), then re-trigger with `@coderabbitai full review` |
 | **"Out of Scope Changes"** | a review-body section of findings that carry no thread, so no count and no thread list can see it | `cr.out_of_scope` plus a blocker; enumerate the items and close each by name with a commit or `file:line` evidence |
+| **Other review bots (e.g. `autocraft-bot`)** | a second bot posts reviews/comments with blocking and non-blocking defects; `cr.*` counts ignore it and `human_scan.py` filters `[bot]` logins out of the human queue | identify the login from the PR's reviews/comments; `prstate.py` reports it in `other_bots` with `on_head` and a blocker; every defect is work — fix/refute, reply, resolve its threads, and re-request its review after pushes until it has no open findings |
+| **CodeRabbit arms in several message shapes** | besides inline threads and outside-diff/additional, findings arrive as `Review comments that did not fit the review summary for <sha> (part k/n)` issue comments, collapsed review-body `Major/Minor comments: N` blocks, and `Actionable comments posted (N)` reviews; each round can add more | `scripts/collect_cr_findings.py` enumerates them (additive to `prstate.py`/`audit_prs.py`); iterate each round to zero, never treat a later "0 counts" review as clearing an earlier overflow part |
 | **Pending checks** | `pending` is not green; only `completed/success` (or `skipped` by design) is | `check-runs` on the head, per name |
 | **Split-finding follow-ups** | a review can show `Major comments: N` while only a few are inline; the rest sit in issue comments titled `Review comments that did not fit the review summary for <sha> (part k/n)` | run `scripts/collect_cr_findings.py --repo OWNER/NAME --pr N`; it is additive to the old outside-diff/additional parser |
 | **Collapsed overflow findings** | CodeRabbit moves findings that do not fit its summary into issue comments titled "Review comments that did not fit the review summary" and a review-body `Major comments: N` block; `audit_prs.py` only parses outside-diff/additional, so these PRs show 0 | read the latest CodeRabbit review body and those issue comments; every Major/Critical is work until verified |
