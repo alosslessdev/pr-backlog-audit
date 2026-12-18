@@ -2,7 +2,7 @@
 name: pr-backlog-audit
 description: Audit every open PR by an author for work nobody is tracking — CodeRabbit body-only findings that later reviews stopped counting, CHANGES_REQUESTED reviews, CI that never ran on a fork, unresolved threads, conflicts and unchecked PR checklists. Use before declaring a repo clean, when asked to find unaddressed review comments across PRs, or when a maintainer says a gate was "incomplete or unchecked".
 metadata:
-  version: "17"
+  version: "18"
 ---
 
 # PR backlog audit
@@ -24,6 +24,8 @@ the work behind them.
 | **"Out of Scope Changes"** | a review-body section of findings that carry no thread, so no count and no thread list can see it | `cr.out_of_scope` plus a blocker; enumerate the items and close each by name with a commit or `file:line` evidence |
 | **Other review bots (e.g. `autocraft-bot`)** | a second bot posts reviews/comments with blocking and non-blocking defects; `cr.*` counts ignore it and `human_scan.py` filters `[bot]` logins out of the human queue | identify the login from the PR's reviews/comments; `prstate.py` reports it in `other_bots` with `on_head` and a blocker; every defect is work — fix/refute, reply, resolve its threads, and re-request its review after pushes until it has no open findings |
 | **CodeRabbit arms in several message shapes** | besides inline threads and outside-diff/additional, findings arrive as `Review comments that did not fit the review summary for <sha> (part k/n)` issue comments, collapsed review-body `Major/Minor comments: N` blocks, and `Actionable comments posted (N)` reviews; each round can add more | `scripts/collect_cr_findings.py` enumerates them (additive to `prstate.py`/`audit_prs.py`); iterate each round to zero, never treat a later "0 counts" review as clearing an earlier overflow part |
+| **Architecture Findings (review body, no thread)** | a `#### Architecture Findings` section with `<!-- actionable-architecture-row:start/end -->` rows has no thread and is absent from actionable/outside-diff/additional counts; lost across fix rounds | `scripts/audit_cr_open.py` extracts every row (severity + description) from the on-head review body; fix with tests or refute with `file:line`, close each by name in a PR ledger comment |
+| **Disputed / re-raised bot replies** | CodeRabbit comments saying it is "not marking this as resolved", "the issue remains", "still reproduces", "still not fixed" stay open even when the thread is resolved or counts are zero | `scripts/audit_cr_open.py` scans CodeRabbit replies (analysis chains stripped) for these phrases; every hit is an open finding until answered with a commit or evidence |
 | **Pending checks** | `pending` is not green; only `completed/success` (or `skipped` by design) is | `check-runs` on the head, per name |
 | **Split-finding follow-ups** | a review can show `Major comments: N` while only a few are inline; the rest sit in issue comments titled `Review comments that did not fit the review summary for <sha> (part k/n)` | run `scripts/collect_cr_findings.py --repo OWNER/NAME --pr N`; it is additive to the old outside-diff/additional parser |
 | **Collapsed overflow findings** | CodeRabbit moves findings that do not fit its summary into issue comments titled "Review comments that did not fit the review summary" and a review-body `Major comments: N` block; `audit_prs.py` only parses outside-diff/additional, so these PRs show 0 | read the latest CodeRabbit review body and those issue comments; every Major/Critical is work until verified |
@@ -121,6 +123,31 @@ on an internal solid-state volume (`lsblk -o NAME,ROTA`; `ROTA=1` is rotational)
 `sccache` via `RUSTC_WRAPPER` with `CARGO_INCREMENTAL=0`, so deleting a target or switching worktrees
 does not force a cold rebuild. If a step needs root, ask the machine owner to approve it
 (`pkexec <command>`).
+
+## Architecture findings and disputed bot replies
+
+Two categories of CodeRabbit work survive every normal count:
+
+```bash
+python scripts/audit_cr_open.py --repos storytold/gridcraft,storytold/deckcraft,storytold/wordcraft
+python scripts/audit_cr_open.py --repo storytold/gridcraft --pr 5180 --json
+```
+
+- **Architecture Findings** live in the review body under `#### Architecture Findings`, one
+  `<!-- actionable-architecture-row:start -->` … `:end` block per finding (severity comment + long
+  `<div>` text — sometimes without a `<summary>` title). They have no thread and no count. Read the
+  latest on-head review body, fix or refute each with `file:line` evidence, and close each by name
+  in a PR-comment ledger.
+- **Disputed / still-open replies** are CodeRabbit comments that say it is *not marking this as
+  resolved*, the issue *remains*, *still reproduces*, *still not fixed*, etc. The script strips the
+  bot's `<details>` analysis chains before matching. A resolved thread with such a reply, or zero
+  counts over it, is still an open finding: answer with a fixing commit or evidence.
+
+Any PR with a non-zero `arch`, `disputed`, `threads`, `outside-diff`, `additional` or
+`out-of-scope` column is a PR whose review loop must be restarted — spawn one subagent per PR
+(`pr-review-loop`), have it close each listed item by name, and re-run this audit after the last
+push. Do not declare a repo clean while any PR still carries an architecture row or a disputed
+reply.
 
 ## Triage
 
