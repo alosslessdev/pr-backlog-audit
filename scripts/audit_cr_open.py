@@ -37,6 +37,8 @@ ARCH_ROW = re.compile(
 ARCH_SEV = re.compile(r"<!--\s*severity:(\w+)\s*-->", re.I)
 SUMMARY = re.compile(r"<summary>(.*?)</summary>", re.S)
 DIV = re.compile(r"<div>(.*?)</div>", re.S)
+PREMERGE = re.compile(r"pre[\s-]*merge\s+checks", re.I)
+PREMERGE_FAILED = re.compile(r"Failed\s+pre[\s-]*merge\s+checks?(?:\s*\((\d+)\))?", re.I)
 
 # Phrases CodeRabbit uses when it refuses to close a finding or says the fix did not land.
 DISPUTE = re.compile(
@@ -88,6 +90,53 @@ def architecture_findings(body):
             if len(t) > 20:
                 out.append({"severity": "unknown", "title": t[:200], "text": t[:1200]})
     return out
+
+
+def pre_merge_checks(bodies):
+    """Failed CodeRabbit pre-merge checks from review bodies.
+
+    CodeRabbit reports pre-merge checks in two shapes:
+      * plain markdown: `**Failed pre-merge checks (N)**` followed by bullet lines like `- Linked Issues check`;
+      * HTML: a `Pre-merge checks` summary whose nested summaries carry `alt="Failed"` and the
+        check name (e.g. `Linked Issues check`, `Out of Scope Changes check`, `Title check`).
+    Both are returned as [{"name": ...}], deduplicated.
+    """
+    names, seen = [], set()
+
+    def add(n):
+        n = re.sub(r"\s+", " ", n or "").strip(" `*_-—·:;,.")
+        if not n or n.lower() in seen:
+            return
+        if len(n) > 80:
+            n = n[:80].rstrip()
+        seen.add(n.lower())
+        names.append({"name": n})
+
+    for body in bodies:
+        if not body or not PREMERGE.search(body):
+            continue
+        # 1) Markdown bullet form.
+        for m in PREMERGE_FAILED.finditer(body):
+            tail = body[m.end():m.end() + 1200]
+            seg = re.split(r"\n\s*\n", tail.lstrip("*\n \t"), maxsplit=1)[0]
+            for n in re.findall(r"^\s*[-*]\s*`?([^`\n]+?)`?\s*$", seg, re.M):
+                add(n)
+        # 2) HTML summary form: nested <details><summary> containing Failed alt/title.
+        start = PREMERGE.search(body).start()
+        seg = body[start:]
+        for sm in re.finditer(r"<summary>(.*?)</summary>", seg, re.S):
+            raw = sm.group(1)
+            if not re.search(r'(?:alt|title)="Failed"|>\s*Failed\b', raw, re.I):
+                continue
+            txt = strip_html(raw)
+            # Drop the "Failed" badge and badge alt, keep the check name.
+            txt = re.sub(r"\bFailed\b", " ", txt, flags=re.I)
+            txt = re.sub(r"\s+", " ", txt).strip()
+            if txt and ("check" in txt.lower() or txt.lower() in ("rate limit", "merge conflict")):
+                # "Pre-merge checks ... 1" is the outer summary, not a check name.
+                if "pre-merge" not in txt.lower():
+                    add(txt)
+    return names
 
 
 def cr_comments(repo, pr):
@@ -158,6 +207,7 @@ def audit_pr(repo, pr):
     outside = sum(int(x) for x in re.findall(r"Outside diff range comments \((\d+)\)", blob))
     additional = sum(int(x) for x in re.findall(r"Additional comments:\s*(\d+)", blob))
     oos = len(re.findall(r"Out of Scope Changes", blob, re.I))
+    pre_merge = pre_merge_checks(bodies)
     comments = cr_comments(repo, pr)
     disputed = disputed_replies(comments)
     unresolved = st.get("unresolved_threads") or []
@@ -174,7 +224,9 @@ def audit_pr(repo, pr):
         "outside_diff": outside,
         "additional": additional,
         "out_of_scope": oos,
-        "needs_restart": bool(arch or disputed or unresolved or outside or additional),
+        "pre_merge": pre_merge,
+        "pre_merge_count": len(pre_merge),
+        "needs_restart": bool(arch or disputed or unresolved or outside or additional or pre_merge),
     }
 
 
@@ -212,13 +264,14 @@ def main():
             continue
         bad = [r for r in mine if r["needs_restart"]]
         print(f"\n# {repo} — {len(mine)} open PRs, {len(bad)} need loop (re)start\n")
-        print("| PR | head | cr state | threads | arch | disputed | outside-diff | additional | out-of-scope |")
-        print("|---|---|---|---|---|---|---|---|---|")
+        print("| PR | head | cr state | threads | arch | disputed | outside-diff | additional | out-of-scope | pre-merge |")
+        print("|---|---|---|---|---|---|---|---|---|---|")
         for r in sorted(mine, key=lambda r: r["pr"]):
             mark = "" if r["needs_restart"] else " (clean)"
             print(f"| #{r['pr']} | {r['head']} | {r['review_state']}{mark} | {r['unresolved_threads'] or '—'} | "
                   f"{r['architecture_count'] or '—'} | {r['disputed_count'] or '—'} | "
-                  f"{r['outside_diff'] or '—'} | {r['additional'] or '—'} | {r['out_of_scope'] or '—'} |")
+                  f"{r['outside_diff'] or '—'} | {r['additional'] or '—'} | {r['out_of_scope'] or '—'} | "
+                  f"{r.get('pre_merge_count') or '—'} |")
         details = [r for r in mine if r["needs_restart"]]
         if details:
             print("\n## PRs to (re)start\n")
@@ -234,7 +287,11 @@ def main():
                     bits.append(f"{r['outside_diff']} outside-diff")
                 if r["additional"]:
                     bits.append(f"{r['additional']} additional")
+                if r.get("pre_merge_count"):
+                    bits.append(f"{r['pre_merge_count']} failed pre-merge check(s)")
                 print(f"- **#{r['pr']}** ({r['head']}): " + "; ".join(bits))
+                for pm in r.get("pre_merge", [])[:8]:
+                    print(f"    pre-merge: {pm['name']}")
                 for a in r["architecture"][:6]:
                     print(f"    arch [{a['severity']}]: {a['title'][:140]}")
                 for d in r["disputed"][:4]:
